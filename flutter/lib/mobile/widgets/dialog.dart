@@ -88,9 +88,16 @@ void showServerSettingsWithValue(
     relayServerMsg,
     apiServerMsg,
   ];
+  // 企业 IT 编译期注入并锁定服务器配置时进入只读受管模式，防止员工误改网络参数掉线
+  final isManaged = isOptionFixed('custom-rendezvous-server') ||
+      isOptionFixed('api-server') ||
+      isOptionFixed('key');
 
   dialogManager.show((setState, close, context) {
     Future<bool> submit() async {
+      if (isManaged) {
+        return false;
+      }
       setState(() {
         isInProgress = true;
       });
@@ -128,7 +135,8 @@ void showServerSettingsWithValue(
                     EdgeInsets.symmetric(horizontal: 8, vertical: 12),
                 showLabelText: false,
                 validator: validator,
-                autofocus: autofocus,
+                autofocus: autofocus && !isManaged,
+                readOnly: isManaged,
               ).workaroundFreezeLinuxMint(),
             ),
           ],
@@ -140,6 +148,7 @@ void showServerSettingsWithValue(
         controller: controller,
         errorMsg: errorMsg,
         validator: validator,
+        readOnly: isManaged,
       ).workaroundFreezeLinuxMint();
     }
 
@@ -147,7 +156,8 @@ void showServerSettingsWithValue(
       title: Row(
         children: [
           Expanded(child: Text(translate('ID/Relay Server'))),
-          ...ServerConfigImportExportWidgets(controllers, errMsgs),
+          ...ServerConfigImportExportWidgets(controllers, errMsgs,
+              readOnly: isManaged),
         ],
       ),
       content: ConstrainedBox(
@@ -156,6 +166,57 @@ void showServerSettingsWithValue(
           child: Obx(() => Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (isManaged)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .primary
+                            .withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .primary
+                              .withOpacity(0.35),
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.admin_panel_settings_outlined,
+                            size: 20,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  translate('Managed by enterprise IT'),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color:
+                                        Theme.of(context).colorScheme.primary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  translate('enterprise_server_managed_tip'),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   buildField(translate('ID Server'), idCtrl, idServerMsg.value,
                       autofocus: true),
                   SizedBox(height: 8),
@@ -201,21 +262,27 @@ void showServerSettingsWithValue(
         ),
       ),
       actions: [
-        dialogButton('Cancel', onPressed: () {
-          close();
-        }, isOutline: true),
-        dialogButton(
-          'OK',
-          onPressed: () async {
-            if (await submit()) {
-              close();
-              showToast(translate('Successful'));
-              upSetState?.call(() {});
-            } else {
-              showToast(translate('Failed'));
-            }
-          },
-        ),
+        if (isManaged)
+          dialogButton('Close', onPressed: () {
+            close();
+          })
+        else ...[
+          dialogButton('Cancel', onPressed: () {
+            close();
+          }, isOutline: true),
+          dialogButton(
+            'OK',
+            onPressed: () async {
+              if (await submit()) {
+                close();
+                showToast(translate('Successful'));
+                upSetState?.call(() {});
+              } else {
+                showToast(translate('Failed'));
+              }
+            },
+          ),
+        ],
       ],
     );
   });
@@ -228,14 +295,17 @@ TextFormField serverSettingsTextFormField({
   String? Function(String?)? validator,
   bool autofocus = false,
   bool showLabelText = true,
+  bool readOnly = false,
   EdgeInsetsGeometry? contentPadding,
 }) {
   return TextFormField(
     controller: controller,
+    readOnly: readOnly,
     decoration: InputDecoration(
       labelText: showLabelText ? label : null,
       errorText: errorMsg.isEmpty ? null : errorMsg,
       contentPadding: contentPadding,
+      filled: readOnly,
     ),
     validator: validator,
     autofocus: autofocus,
@@ -248,6 +318,40 @@ TextFormField serverSettingsTextFormField({
     enableIMEPersonalizedLearning: false,
     spellCheckConfiguration: const SpellCheckConfiguration.disabled(),
   );
+}
+
+void showEditDeviceNameDialog(OverlayDialogManager dialogManager) {
+  final controller = TextEditingController(text: gFFI.serverModel.deviceName);
+  dialogManager.show((setState, close, context) {
+    Future<void> submit() async {
+      await gFFI.serverModel.setDeviceName(controller.text);
+      close();
+      showToast(translate('Device name saved and syncing'));
+    }
+
+    return CustomAlertDialog(
+      title: Text(translate('Edit Device Name')),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 320),
+        child: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 64,
+          decoration: InputDecoration(
+            labelText: translate('Device Name'),
+            hintText: translate('Enter device name'),
+          ),
+          onSubmitted: (_) => submit(),
+        ).workaroundFreezeLinuxMint(),
+      ),
+      actions: [
+        dialogButton('Cancel', onPressed: close, isOutline: true),
+        dialogButton('OK', onPressed: submit),
+      ],
+      onSubmit: submit,
+      onCancel: close,
+    );
+  }, backDismiss: true, clickMaskDismiss: true);
 }
 
 void setPrivacyModeDialog(

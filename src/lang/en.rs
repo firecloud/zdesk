@@ -296,5 +296,23 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("wayland-drm-tip", "For unattended access on Wayland, try DRM screen capture, or use X11 if it does not work."),
         ("login-wayland-drm-tip", "To access the Wayland login screen, try DRM screen capture or switch it to X11."),
         ("unicode-input-tip", "Capture Unicode text sent by tools such as KeePassXC Auto-Type. Requires input source 1."),
+        // Enterprise customization translations
+        ("Managed by enterprise IT", "Managed by enterprise IT"),
+        ("enterprise_server_managed_tip", "Server network parameters are locked as read-only by enterprise IT to prevent accidental disconnection. Contact your IT administrator if changes are required."),
+        ("Device Name", "Device name"),
+        ("Edit Device Name", "Edit device name"),
+        ("Enter device name", "Enter device name (leave empty to clear)"),
+        ("Not set", "Not set"),
+        ("Device name saved and syncing", "Device name saved and syncing"),
+        ("Relay Large File Protection (>50MB)", "Relay large file protection (>50MB)"),
+        ("relay_large_file_policy_tip", "Protection policy when transferring files over 50MB through a Relay connection instead of direct P2P, preventing relay bandwidth exhaustion."),
+        ("Prompt & Confirm", "Prompt & confirm"),
+        ("Block Transfer", "Block large file transfer"),
+        ("Allow Directly", "Allow directly"),
+        ("Relay Large File Warning", "Relay large file transfer warning"),
+        ("Relay Large File Blocked", "Relay large file transfer blocked"),
+        ("relay_large_file_confirm_tip", "This session is currently relayed instead of direct P2P. The selected transfer ({count} item(s), approx. {size}) exceeds 50MB and may consume significant relay bandwidth. Continue transfer?"),
+        ("relay_large_file_block_tip", "This session is currently relayed instead of direct P2P, and the selected transfer ({count} item(s), approx. {size}) exceeds 50MB. Transfer is blocked by current policy; you can adjust this under Settings -> Network."),
+        ("Continue Transfer", "Continue transfer"),
     ].iter().cloned().collect();
 }

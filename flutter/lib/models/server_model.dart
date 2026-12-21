@@ -39,6 +39,7 @@ class ServerModel with ChangeNotifier {
   String _temporaryPasswordLength = "";
   bool _allowNumericOneTimePassword = false;
   String _approveMode = "";
+  String _deviceName = "";
   int _zeroClientLengthCounter = 0;
 
   late String _emptyIdShow;
@@ -83,6 +84,19 @@ class ServerModel with ChangeNotifier {
   }
 
   String get approveMode => _approveMode;
+
+  /// 当前设备自定义名称（与服务端双向同步）
+  String get deviceName => _deviceName;
+
+  /// 本地更新设备名称并持久化，同时由 Rust 层立即同步给 API_SERVER
+  Future<void> setDeviceName(String name) async {
+    final trimmed = name.trim();
+    if (_deviceName != trimmed) {
+      _deviceName = trimmed;
+      notifyListeners();
+    }
+    await bind.mainSetOption(key: kOptionCustomDeviceName, value: trimmed);
+  }
 
   setVerificationMethod(String method) async {
     await bind.mainSetOption(key: kOptionVerificationMethod, value: method);
@@ -234,6 +248,8 @@ class ServerModel with ChangeNotifier {
     final approveMode = await bind.mainGetOption(key: kOptionApproveMode);
     final numericOneTimePassword =
         await mainGetBoolOption(kOptionAllowNumericOneTimePassword);
+    final customDeviceName =
+        (await bind.mainGetOption(key: kOptionCustomDeviceName)).trim();
     /*
     var hideCm = option2bool(
         'allow-hide-cm', await bind.mainGetOption(key: 'allow-hide-cm'));
@@ -274,6 +290,10 @@ class ServerModel with ChangeNotifier {
     }
     if (_allowNumericOneTimePassword != numericOneTimePassword) {
       _allowNumericOneTimePassword = numericOneTimePassword;
+      update = true;
+    }
+    if (_deviceName != customDeviceName) {
+      _deviceName = customDeviceName;
       update = true;
     }
     /*

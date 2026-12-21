@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 #[cfg(not(any(target_os = "ios")))]
@@ -107,6 +107,7 @@ async fn start_hbbs_sync_async() {
     let mut last_sent = None;
     let mut info_uploaded = InfoUploaded::default();
     let mut sysinfo_ver = "".to_owned();
+    let mut last_synced_device_name_ts: i64 = 0;
     loop {
         tokio::select! {
             _ = interval.tick() => {
@@ -119,6 +120,7 @@ async fn start_hbbs_sync_async() {
                 if config::option2bool("stop-service", &Config::get_option("stop-service")) {
                     continue;
                 }
+                let (local_device_name, local_device_name_ts) = read_local_device_name();
                 let conns = Connection::alive_conns();
                 if info_uploaded.uploaded && (url != info_uploaded.url || id != info_uploaded.id) {
                     info_uploaded.uploaded = false;
@@ -188,6 +190,13 @@ async fn start_hbbs_sync_async() {
                     if !note.is_empty() {
                         v[keys::OPTION_PRESET_NOTE] = json!(note);
                     }
+                    // 双向设备改名同步：上报可选 device_name 与 name_updated_at
+                    if local_device_name_ts > 0 || !local_device_name.is_empty() {
+                        v["device_name"] = json!(local_device_name);
+                        if local_device_name_ts > 0 {
+                            v["name_updated_at"] = json!(local_device_name_ts);
+                        }
+                    }
                     let v = v.to_string();
                     let mut hash = "".to_owned();
                     if crate::is_public(&url) {
@@ -240,7 +249,12 @@ async fn start_hbbs_sync_async() {
                         }
                     }
                 }
-                if conns.is_empty() && !idle_heartbeat_due(&url, last_sent.as_ref()) {
+                let device_name_dirty = local_device_name_ts > 0
+                    && local_device_name_ts != last_synced_device_name_ts;
+                if conns.is_empty()
+                    && !device_name_dirty
+                    && !idle_heartbeat_due(&url, last_sent.as_ref())
+                {
                     continue;
                 }
                 last_sent = Some((url.clone(), Instant::now()));
@@ -253,12 +267,24 @@ async fn start_hbbs_sync_async() {
                 }
                 let modified_at = LocalConfig::get_option("strategy_timestamp").parse::<i64>().unwrap_or(0);
                 v["modified_at"] = json!(modified_at);
+                if local_device_name_ts > 0 || !local_device_name.is_empty() {
+                    v["device_name"] = json!(local_device_name);
+                    if local_device_name_ts > 0 {
+                        v["name_updated_at"] = json!(local_device_name_ts);
+                    }
+                }
                 let response = crate::post_request(url, v.to_string(), "").await;
                 if let Err(err) = &response {
                     hbb_common::throttled_log!(API_LOG_INTERVAL, warn, "Heartbeat failed: {err:?}");
                 }
                 if let Ok(s) = response {
+                    if local_device_name_ts > 0 {
+                        last_synced_device_name_ts = local_device_name_ts;
+                    }
                     if let Ok(mut rsp) = serde_json::from_str::<HashMap::<&str, Value>>(&s) {
+                        if let Some(updated_ts) = apply_server_device_name_from_response(&rsp, false) {
+                            last_synced_device_name_ts = updated_ts;
+                        }
                         if rsp.remove("sysinfo").is_some() {
                             info_uploaded.uploaded = false;
                             config::Status::set("sysinfo_hash", "".to_owned());
@@ -309,6 +335,127 @@ fn heartbeat_url() -> String {
     format!("{}/api/heartbeat", url)
 }
 
+/// 获取当前 Unix 秒时间戳
+pub fn current_unix_timestamp() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// 读取本地持久化的自定义设备名称及其最后修改时间戳
+fn read_local_device_name() -> (String, i64) {
+    let name = Config::get_option(keys::OPTION_CUSTOM_DEVICE_NAME)
+        .trim()
+        .to_owned();
+    let ts = Config::get_option(keys::OPTION_CUSTOM_DEVICE_NAME_UPDATED_AT)
+        .trim()
+        .parse::<i64>()
+        .unwrap_or(0);
+    (name, ts)
+}
+
+/// 比较服务端返回的设备名称与本地状态，决定是否采纳服务端名称（Last-Write-Wins）
+fn should_accept_server_device_name(
+    local_name: &str,
+    local_ts: i64,
+    server_name: &str,
+    server_ts: i64,
+) -> bool {
+    if server_ts > 0 {
+        server_ts > local_ts && (server_name != local_name || local_ts == 0)
+    } else {
+        local_ts == 0 && local_name.is_empty() && !server_name.is_empty()
+    }
+}
+
+/// 解析心跳响应 JSON 中的 `device_name` 与 `name_updated_at`，若服务端更新则写回本地配置
+fn apply_server_device_name_from_response(
+    rsp: &HashMap<&str, Value>,
+    via_ui_option: bool,
+) -> Option<i64> {
+    let server_name = rsp.get("device_name")?.as_str()?.trim().to_owned();
+    let server_ts = rsp
+        .get("name_updated_at")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let (local_name, local_ts) = if via_ui_option {
+        (
+            crate::ui_interface::get_option(keys::OPTION_CUSTOM_DEVICE_NAME.to_owned())
+                .trim()
+                .to_owned(),
+            crate::ui_interface::get_option(keys::OPTION_CUSTOM_DEVICE_NAME_UPDATED_AT.to_owned())
+                .trim()
+                .parse::<i64>()
+                .unwrap_or(0),
+        )
+    } else {
+        read_local_device_name()
+    };
+    if !should_accept_server_device_name(&local_name, local_ts, &server_name, server_ts) {
+        return None;
+    }
+    let effective_ts = if server_ts > 0 {
+        server_ts
+    } else {
+        current_unix_timestamp()
+    };
+    if via_ui_option {
+        crate::ui_interface::set_option(
+            keys::OPTION_CUSTOM_DEVICE_NAME_UPDATED_AT.to_owned(),
+            effective_ts.to_string(),
+        );
+        crate::ui_interface::set_option(keys::OPTION_CUSTOM_DEVICE_NAME.to_owned(), server_name);
+    } else {
+        Config::set_option(
+            keys::OPTION_CUSTOM_DEVICE_NAME_UPDATED_AT.to_owned(),
+            effective_ts.to_string(),
+        );
+        Config::set_option(keys::OPTION_CUSTOM_DEVICE_NAME.to_owned(), server_name);
+    }
+    log::info!(
+        "Device name updated from API server (name_updated_at={})",
+        effective_ts
+    );
+    Some(effective_ts)
+}
+
+/// 本地修改设备名称后，异步立即通过 `/api/heartbeat` 同步至 `API_SERVER`（全平台适用含 Windows 服务模式与 iOS）
+pub fn sync_device_name_now(device_name: String, updated_at: i64) {
+    let url = {
+        let api = crate::common::get_api_server(
+            crate::ui_interface::get_option(keys::OPTION_API_SERVER.to_owned()),
+            crate::ui_interface::get_option(keys::OPTION_CUSTOM_RENDEZVOUS_SERVER.to_owned()),
+        );
+        if api.is_empty() || crate::is_public(&api) {
+            return;
+        }
+        format!("{}/api/heartbeat", api)
+    };
+    let id = crate::ui_interface::get_id();
+    if id.is_empty() {
+        return;
+    }
+    let body = json!({
+        "id": id,
+        "uuid": crate::encode64(hbb_common::get_uuid()),
+        "ver": hbb_common::get_version_number(crate::VERSION),
+        "device_name": device_name.trim(),
+        "name_updated_at": updated_at,
+    })
+    .to_string();
+    std::thread::spawn(move || match crate::post_request_sync(url, body, "") {
+        Ok(resp) => {
+            if let Ok(rsp) = serde_json::from_str::<HashMap<&str, Value>>(&resp) {
+                apply_server_device_name_from_response(&rsp, true);
+            }
+        }
+        Err(err) => {
+            log::warn!("Immediate device name sync failed: {err:?}");
+        }
+    });
+}
+
 const BLOCKED_CONFIG_OPTIONS: &[&str] = &[
     // Server endpoints and trust.
     keys::OPTION_CUSTOM_RENDEZVOUS_SERVER,
@@ -335,6 +482,8 @@ const BLOCKED_CONFIG_OPTIONS: &[&str] = &[
     keys::OPTION_PRESET_DEVICE_NAME,
     keys::OPTION_PRESET_DEVICE_USERNAME,
     keys::OPTION_PRESET_NOTE,
+    keys::OPTION_CUSTOM_DEVICE_NAME,
+    keys::OPTION_CUSTOM_DEVICE_NAME_UPDATED_AT,
     // Recording location and service state.
     keys::OPTION_WINDOWS_SERVICE_VIDEO_SAVE_DIRECTORY,
     "stop-service",
@@ -622,6 +771,23 @@ mod strategy_tests {
                 ])
             );
         }
+    }
+
+    #[test]
+    fn device_name_conflict_resolution_uses_latest_timestamp() {
+        use super::should_accept_server_device_name;
+        // 服务端时间戳更新且名称不同 -> 采纳服务端名称
+        assert!(should_accept_server_device_name("Local-PC", 100, "Server-PC", 200));
+        // 服务端时间戳更新且为空字符串（后台清空名称）-> 采纳清空
+        assert!(should_accept_server_device_name("Local-PC", 100, "", 200));
+        // 本地时间戳更新 -> 拒绝服务端旧名称覆盖
+        assert!(!should_accept_server_device_name("Local-PC", 300, "Server-PC", 200));
+        // 时间戳相同 -> 不重复写入
+        assert!(!should_accept_server_device_name("Local-PC", 200, "Server-PC", 200));
+        // 服务端与本地名称相同且本地已有时间戳 -> 不重复写入
+        assert!(!should_accept_server_device_name("Same-PC", 100, "Same-PC", 200));
+        // 本地未初始化（ts=0）且服务端无时间戳但有名称 -> 采纳
+        assert!(should_accept_server_device_name("", 0, "Initial-Server", 0));
     }
 
     #[test]

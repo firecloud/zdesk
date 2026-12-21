@@ -108,6 +108,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
   var _isUsingPublicServer = false;
   var _allowAskForNoteAtEndOfConnection = false;
   var _preventSleepWhileConnected = true;
+  var _relayLargeFilePolicy = kRelayLargeFilePolicyConfirm;
 
   _SettingsState() {
     _enableAbr = option2bool(
@@ -115,6 +116,13 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
     _denyLANDiscovery = !option2bool(kOptionEnableLanDiscovery,
         bind.mainGetOptionSync(key: kOptionEnableLanDiscovery));
     _onlyWhiteList = whitelistNotEmpty();
+    final rawRelayPolicy =
+        bind.mainGetLocalOption(key: kOptionRelayLargeFilePolicy).trim();
+    _relayLargeFilePolicy = (rawRelayPolicy == kRelayLargeFilePolicyBlock ||
+            rawRelayPolicy == kRelayLargeFilePolicyAllow ||
+            rawRelayPolicy == kRelayLargeFilePolicyConfirm)
+        ? rawRelayPolicy
+        : kRelayLargeFilePolicyConfirm;
     _onlyIdWhiteList = idWhitelistNotEmpty();
     _enableDirectIPAccess = option2bool(
         kOptionDirectServer, bind.mainGetOptionSync(key: kOptionDirectServer));
@@ -769,6 +777,28 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
           if (!disabledSettings && !_hideNetwork && !_hideServer)
             SettingsTile(
                 title: Text(translate('ID/Relay Server')),
+                description: (isOptionFixed('custom-rendezvous-server') ||
+                        isOptionFixed('api-server') ||
+                        isOptionFixed('key'))
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.lock_outline,
+                              size: 14,
+                              color: Theme.of(context).colorScheme.primary),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              translate('Managed by enterprise IT'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : null,
                 leading: Icon(Icons.cloud),
                 onPressed: (context) {
                   showServerSettings(gFFI.dialogManager, (callback) async {
@@ -804,6 +834,78 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                         _allowWebSocket = newValue;
                       });
                     },
+            ),
+          if (!disabledSettings && !_hideNetwork)
+            SettingsTile(
+              title: Text(translate('Relay Large File Protection (>50MB)')),
+              leading: const Icon(Icons.security_outlined),
+              description: Text(
+                _relayLargeFilePolicy == kRelayLargeFilePolicyBlock
+                    ? translate('Block Transfer')
+                    : _relayLargeFilePolicy == kRelayLargeFilePolicyAllow
+                        ? translate('Allow Directly')
+                        : translate('Prompt & Confirm'),
+              ),
+              enabled: !isOptionFixed(kOptionRelayLargeFilePolicy),
+              onPressed: (context) {
+                gFFI.dialogManager.show((dlgSetState, close, context) {
+                  var selected = _relayLargeFilePolicy;
+                  Future<void> pick(String value) async {
+                    await bind.mainSetLocalOption(
+                        key: kOptionRelayLargeFilePolicy, value: value);
+                    setState(() {
+                      _relayLargeFilePolicy = value;
+                    });
+                    close();
+                  }
+
+                  return CustomAlertDialog(
+                    title:
+                        Text(translate('Relay Large File Protection (>50MB)')),
+                    content: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          translate('relay_large_file_policy_tip'),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 8),
+                        RadioListTile<String>(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(translate('Prompt & Confirm')),
+                          value: kRelayLargeFilePolicyConfirm,
+                          groupValue: selected,
+                          onChanged: (v) {
+                            if (v != null) pick(v);
+                          },
+                        ),
+                        RadioListTile<String>(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(translate('Block Transfer')),
+                          value: kRelayLargeFilePolicyBlock,
+                          groupValue: selected,
+                          onChanged: (v) {
+                            if (v != null) pick(v);
+                          },
+                        ),
+                        RadioListTile<String>(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(translate('Allow Directly')),
+                          value: kRelayLargeFilePolicyAllow,
+                          groupValue: selected,
+                          onChanged: (v) {
+                            if (v != null) pick(v);
+                          },
+                        ),
+                      ],
+                    ),
+                    actions: [
+                      dialogButton('Cancel', onPressed: close, isOutline: true),
+                    ],
+                  );
+                }, backDismiss: true, clickMaskDismiss: true);
+              },
             ),
           if (!_isUsingPublicServer)
             SettingsTile.switchTile(

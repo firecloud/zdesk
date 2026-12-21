@@ -112,6 +112,10 @@ pub const OPTION_SHOW_VIRTUAL_MOUSE: &str = "show-virtual-mouse";
 pub const OPTION_SHOW_VIRTUAL_JOYSTICK: &str = "show-virtual-joystick";
 pub const OPTION_ENABLE_FLUTTER_HTTP_ON_RUST: &str = "enable-flutter-http-on-rust";
 pub const OPTION_ALLOW_ASK_FOR_NOTE: &str = "allow-ask-for-note";
+// Enterprise customization options
+pub const OPTION_CUSTOM_DEVICE_NAME: &str = "custom-device-name";
+pub const OPTION_CUSTOM_DEVICE_NAME_UPDATED_AT: &str = "custom-device-name-updated-at";
+pub const OPTION_RELAY_LARGE_FILE_POLICY: &str = "relay-large-file-policy";
 
 // built-in options
 pub const OPTION_DISPLAY_NAME: &str = "display-name";
@@ -295,6 +299,7 @@ pub const KEYS_LOCAL_SETTINGS: &[&str] = &[
     OPTION_SHOW_VIRTUAL_JOYSTICK,
     OPTION_ENABLE_FLUTTER_HTTP_ON_RUST,
     OPTION_ALLOW_ASK_FOR_NOTE,
+    OPTION_RELAY_LARGE_FILE_POLICY,
 ];
 // DEFAULT_SETTINGS, OVERWRITE_SETTINGS
 pub const KEYS_SETTINGS: &[&str] = &[
@@ -362,6 +367,8 @@ pub const KEYS_SETTINGS: &[&str] = &[
     OPTION_ALLOW_KCP_CC,
     OPTION_ALLOW_WEBRTC_CC,
     OPTION_ALLOW_DRM_CAPTURE,
+    OPTION_CUSTOM_DEVICE_NAME,
+    OPTION_CUSTOM_DEVICE_NAME_UPDATED_AT,
 ];
 
 // BUILDIN_SETTINGS

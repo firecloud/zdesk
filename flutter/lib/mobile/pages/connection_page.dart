@@ -16,6 +16,8 @@ import '../../common/widgets/autocomplete.dart';
 import '../../consts.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
+import '../../models/server_model.dart';
+import '../widgets/dialog.dart';
 import 'home_page.dart';
 
 /// Connection page for connecting to a remote peer.
@@ -86,6 +88,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
             delegate: SliverChildListDelegate([
           if (!bind.isCustomClient() && !isIOS)
             Obx(() => _buildUpdateUI(stateGlobal.updateUrl.value)),
+          if (isIOS) _buildIosDeviceNameCard(),
           _buildRemoteIDTextField(),
         ])),
         SliverFillRemaining(
@@ -115,6 +118,50 @@ class _ConnectionPageState extends State<ConnectionPage> {
       _idEditingController.selection =
           TextSelection(baseOffset: 0, extentOffset: textLength);
     }
+  }
+
+  /// iOS 无独立被控 ServerPage，在连接页顶部展示本机 ID 与设备名称编辑入口
+  Widget _buildIosDeviceNameCard() {
+    return ChangeNotifierProvider.value(
+      value: gFFI.serverModel,
+      child: Consumer<ServerModel>(
+        builder: (context, serverModel, child) {
+          final displayName = serverModel.deviceName.isNotEmpty
+              ? serverModel.deviceName
+              : translate('Not set');
+          return Container(
+            margin: const EdgeInsets.only(top: 6, bottom: 2, left: 2, right: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardColor,
+              borderRadius: const BorderRadius.all(Radius.circular(13)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.badge_outlined, size: 18, color: Colors.grey),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${translate('Device Name')}: $displayName',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  tooltip: translate('Edit Device Name'),
+                  onPressed: () => showEditDeviceNameDialog(gFFI.dialogManager),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   /// UI for software update.

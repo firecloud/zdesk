@@ -13,6 +13,7 @@ import 'package:flutter_hbb/desktop/pages/connection_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
+import 'package:flutter_hbb/mobile/widgets/dialog.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -91,6 +92,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       ),
       buildTip(context),
       if (!isOutgoingOnly) buildIDBoard(context),
+      if (!isOutgoingOnly) buildDeviceNameBoard(context),
       if (!isOutgoingOnly) buildPasswordBoard(context),
       FutureBuilder<Widget>(
         future: Future.value(
@@ -275,6 +277,86 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         ),
       ),
       onHover: (value) => hover.value = value,
+    );
+  }
+
+  buildDeviceNameBoard(BuildContext context) {
+    return ChangeNotifierProvider.value(
+      value: gFFI.serverModel,
+      child: Consumer<ServerModel>(
+        builder: (context, model, child) {
+          final textColor = Theme.of(context).textTheme.titleLarge?.color;
+          final displayName = model.deviceName.isNotEmpty
+              ? model.deviceName
+              : translate('Not set');
+          return Container(
+            margin: const EdgeInsets.only(left: 20.0, right: 16, top: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: 2,
+                  height: 36,
+                  decoration: const BoxDecoration(color: MyTheme.accent),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 7),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          translate('Device Name'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: textColor?.withOpacity(0.5),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Tooltip(
+                                message: displayName,
+                                child: Text(
+                                  displayName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: model.deviceName.isNotEmpty
+                                        ? textColor
+                                        : textColor?.withOpacity(0.45),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              onTap: () =>
+                                  showEditDeviceNameDialog(gFFI.dialogManager),
+                              borderRadius: BorderRadius.circular(12),
+                              child: Tooltip(
+                                message: translate('Edit Device Name'),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: Icon(
+                                    Icons.edit_outlined,
+                                    size: 16,
+                                    color: textColor?.withOpacity(0.6),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 

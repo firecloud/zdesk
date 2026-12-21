@@ -1925,6 +1925,18 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
 
     final outgoingOnly = bind.isOutgoingOnly();
 
+    final isServerManaged = isOptionFixed('custom-rendezvous-server') ||
+        isOptionFixed('api-server') ||
+        isOptionFixed('key');
+    final rawRelayFilePolicy =
+        bind.mainGetLocalOption(key: kOptionRelayLargeFilePolicy).trim();
+    final relayLargeFilePolicy =
+        (rawRelayFilePolicy == kRelayLargeFilePolicyBlock ||
+                rawRelayFilePolicy == kRelayLargeFilePolicyAllow ||
+                rawRelayFilePolicy == kRelayLargeFilePolicyConfirm)
+            ? rawRelayFilePolicy
+            : kRelayLargeFilePolicyConfirm;
+
     final divider = const Divider(height: 1, indent: 16, endIndent: 16);
     return _Card(
       title: 'Network',
@@ -1937,6 +1949,35 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
                 listTile(
                   icon: Icons.dns_outlined,
                   title: 'ID/Relay Server',
+                  trailing: isServerManaged
+                      ? Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .primary
+                                .withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.lock_outline,
+                                  size: 13,
+                                  color: Theme.of(context).colorScheme.primary),
+                              const SizedBox(width: 4),
+                              Text(
+                                translate('Managed by enterprise IT'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : null,
                   onTap: () => showServerSettings(gFFI.dialogManager, setState),
                 ),
               if (!hideProxy && !hideServer) divider,
@@ -1997,6 +2038,39 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
                     }
                   },
                 ),
+              divider,
+              listTile(
+                icon: Icons.security_outlined,
+                title: 'Relay Large File Protection (>50MB)',
+                showTooltip: true,
+                tooltipMessage: 'relay_large_file_policy_tip',
+                trailing: DropdownButton<String>(
+                  value: relayLargeFilePolicy,
+                  underline: const SizedBox.shrink(),
+                  onChanged: locked || isOptionFixed(kOptionRelayLargeFilePolicy)
+                      ? null
+                      : (value) async {
+                          if (value == null) return;
+                          await bind.mainSetLocalOption(
+                              key: kOptionRelayLargeFilePolicy, value: value);
+                          setState(() {});
+                        },
+                  items: [
+                    DropdownMenuItem(
+                      value: kRelayLargeFilePolicyConfirm,
+                      child: Text(translate('Prompt & Confirm')),
+                    ),
+                    DropdownMenuItem(
+                      value: kRelayLargeFilePolicyBlock,
+                      child: Text(translate('Block Transfer')),
+                    ),
+                    DropdownMenuItem(
+                      value: kRelayLargeFilePolicyAllow,
+                      child: Text(translate('Allow Directly')),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

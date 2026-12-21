@@ -1,0 +1,196 @@
+name: Build iOS Enterprise Unsigned TIPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      rendezvous_server:
+        description: "ID / Relay 服务器地址 (RENDEZVOUS_SERVER)"
+        required: false
+        default: "zwz.zvirgil.com:22226"
+      api_server:
+        description: "API 服务器地址 (API_SERVER)"
+        required: false
+        default: "https://rd.zvirgil.com"
+      rs_pub_key:
+        description: "服务器公钥 (RS_PUB_KEY)"
+        required: false
+        default: "VFTMxkkCJ24rRsdqz1SaWZK1oI9HBTwwdL3NGZ6CwC4="
+      artifact_name:
+        description: "产物名称前缀"
+        required: false
+        default: "zdesk-ios-enterprise"
+
+env:
+  RUST_VERSION: "1.75"
+  FLUTTER_VERSION: "3.24.5"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  IPHONEOS_TARGET_VERSION: "15.0"
+
+jobs:
+  generate-bridge:
+    uses: ./.github/workflows/bridge.yml
+    with:
+      use-cache: true
+
+  build-ios-tipa:
+    name: Build iOS Unsigned TIPA (iOS 15+)
+    runs-on: macos-latest
+    needs: [generate-bridge]
+    env:
+      RENDEZVOUS_SERVER: ${{ inputs.rendezvous_server || 'zwz.zvirgil.com:22226' }}
+      API_SERVER: ${{ inputs.api_server || 'https://rd.zvirgil.com' }}
+      RS_PUB_KEY: ${{ inputs.rs_pub_key || 'VFTMxkkCJ24rRsdqz1SaWZK1oI9HBTwwdL3NGZ6CwC4=' }}
+    steps:
+      - name: Install build tools
+        run: |
+          brew install nasm yasm
+
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Patch Flutter 3.24.5 if needed
+        shell: bash
+        run: |
+          cd "$(dirname "$(dirname "$(which flutter)")")"
+          if [[ "3.24.5" == "${FLUTTER_VERSION}" && -f "${GITHUB_WORKSPACE}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff" ]]; then
+            git apply "${GITHUB_WORKSPACE}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff" || true
+          fi
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+
+      - name: Install vcpkg arm64-ios dependencies
+        shell: bash
+        run: |
+          if ! "$VCPKG_ROOT/vcpkg" \
+            install \
+            --triplet arm64-ios \
+            --x-install-root="$VCPKG_ROOT/installed"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r log_file; do
+              echo "${log_file}:"
+              echo "======"
+              tail -n 100 "${log_file}" || true
+              echo "======"
+            done
+            exit 1
+          fi
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-ios
+          components: "rustfmt"
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Verify and lock iOS 15.0 deployment target & unsigned Pod config
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 锁定 Podfile 最低系统版本为 15.0
+          sed -i '' -E "s/platform :ios, '[0-9.]+'/platform :ios, '${IPHONEOS_TARGET_VERSION}'/" flutter/ios/Podfile
+          sed -i '' -E "s/config\.build_settings\['IPHONEOS_DEPLOYMENT_TARGET'\] = '[0-9.]+'/config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '${IPHONEOS_TARGET_VERSION}'/" flutter/ios/Podfile
+          # 确保 Xcode 工程中所有 IPHONEOS_DEPLOYMENT_TARGET 均锁定为 15.0
+          sed -i '' -E "s/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = ${IPHONEOS_TARGET_VERSION};/g" flutter/ios/Runner.xcodeproj/project.pbxproj
+          # 在无签名构建环境下禁止 CocoaPods resource bundle 触发签名错误
+          if ! grep -q "CODE_SIGNING_ALLOWED" flutter/ios/Podfile; then
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path("flutter/ios/Podfile")
+          text = p.read_text(encoding="utf-8")
+          needle = "config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'"
+          replacement = needle + "\n      config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'"
+          assert needle in text, "Expected IPHONEOS_DEPLOYMENT_TARGET setting in Podfile"
+          p.write_text(text.replace(needle, replacement, 1), encoding="utf-8")
+          PY
+          fi
+          echo "=== Verified Podfile deployment target ==="
+          grep -n "platform :ios\|IPHONEOS_DEPLOYMENT_TARGET\|CODE_SIGNING_ALLOWED" flutter/ios/Podfile
+          echo "=== Verified project.pbxproj deployment target ==="
+          grep -n "IPHONEOS_DEPLOYMENT_TARGET" flutter/ios/Runner.xcodeproj/project.pbxproj
+
+      - name: Build Rust static library (aarch64-apple-ios)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-apple-ios
+          cargo build --locked --features flutter,hwcodec --release --target aarch64-apple-ios --lib
+          ls -lh target/aarch64-apple-ios/release/liblibrustdesk.a
+
+      - name: Get Flutter packages
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: Build unsigned iOS Runner.app
+        working-directory: flutter
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 先生成 Flutter 配置文件并安装 Pods
+          flutter build ios --release --no-codesign --config-only
+          pushd ios
+          pod install --repo-update
+          popd
+          # 执行无签名 Release 编译（显式传入 CODE_SIGNING_ALLOWED=NO 以确保无证书环境顺利通过）
+          xcodebuild \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/ios/derived \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=${IPHONEOS_TARGET_VERSION} \
+            ONLY_ACTIVE_ARCH=NO \
+            build
+          mkdir -p build/ios/iphoneos
+          rm -rf build/ios/iphoneos/Runner.app
+          cp -R build/ios/derived/Build/Products/Release-iphoneos/Runner.app build/ios/iphoneos/Runner.app
+          ls -ld build/ios/iphoneos/Runner.app
+
+      - name: Package Payload/Runner.app into .tipa
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="flutter/build/ios/iphoneos/Runner.app"
+          if [[ ! -d "${APP_PATH}" ]]; then
+            echo "ERROR: Runner.app not found at ${APP_PATH}"
+            exit 1
+          fi
+          # 校验生成的 Info.plist 最低系统版本兼容 iOS 15
+          MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "${APP_PATH}/Info.plist" || true)
+          echo "Runner.app MinimumOSVersion = ${MIN_OS}"
+          OUT_DIR="${GITHUB_WORKSPACE}/dist-ios"
+          rm -rf "${OUT_DIR}"
+          mkdir -p "${OUT_DIR}/Payload"
+          cp -R "${APP_PATH}" "${OUT_DIR}/Payload/Runner.app"
+          pushd "${OUT_DIR}"
+          TIPA_FILE="${{ inputs.artifact_name || 'zdesk-ios-enterprise' }}-ios15-unsigned.tipa"
+          zip -r -9 "${TIPA_FILE}" Payload
+          ls -lh "${TIPA_FILE}"
+          popd
+
+      - name: Upload .tipa Artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ inputs.artifact_name || 'zdesk-ios-enterprise' }}-tipa
+          path: dist-ios/*.tipa
+          if-no-files-found: error

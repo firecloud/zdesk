@@ -530,6 +530,40 @@ class ServerInfo extends StatelessWidget {
                     copyToClipboard(model.serverId.value.text.trim());
                   })
             ]).marginOnly(left: 39, bottom: 10),
+            // Device Name (双向同步)
+            Row(children: [
+              const Icon(Icons.badge_outlined,
+                      color: Colors.grey, size: iconSize)
+                  .marginOnly(right: iconMarginRight),
+              Text(
+                translate('Device Name'),
+                style: textStyleHeading,
+              )
+            ]),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Expanded(
+                child: Text(
+                  serverModel.deviceName.isNotEmpty
+                      ? serverModel.deviceName
+                      : translate('Not set'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 18.0,
+                    fontWeight: FontWeight.w500,
+                    color: serverModel.deviceName.isNotEmpty
+                        ? null
+                        : Colors.grey,
+                  ),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.edit_outlined),
+                tooltip: translate('Edit Device Name'),
+                onPressed: () => showEditDeviceNameDialog(gFFI.dialogManager),
+              ),
+            ]).marginOnly(left: 39, bottom: 10),
             // Password
             Row(children: [
               const Icon(Icons.lock_outline, color: Colors.grey, size: iconSize)

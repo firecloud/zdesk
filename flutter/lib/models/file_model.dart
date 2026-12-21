@@ -55,6 +55,18 @@ const _kRemoteReadDirTimeout = Duration(seconds: 30);
 const _kRemoteSessionChangedError =
     'Remote directory read cancelled because the session changed';
 
+/// 读取中继模式大文件传输保护策略（默认为 confirm：超 50MB 弹窗二次确认）
+String getRelayLargeFilePolicy() {
+  final raw =
+      bind.mainGetLocalOption(key: kOptionRelayLargeFilePolicy).trim();
+  if (raw == kRelayLargeFilePolicyBlock ||
+      raw == kRelayLargeFilePolicyAllow ||
+      raw == kRelayLargeFilePolicyConfirm) {
+    return raw;
+  }
+  return kRelayLargeFilePolicyConfirm;
+}
+
 class FileModel {
   final WeakReference<FFI> parent;
   // late final String sessionId;
@@ -655,6 +667,141 @@ class FileController {
     }
   }
 
+  /// 估算待传输项目的字节大小（本地目录做轻量有限深度扫描，超过阈值即提前返回）
+  Future<int> _estimateSelectedItemsSize(
+      SelectedItems items, bool showHidden) async {
+    var totalBytes = 0;
+    var scannedEntries = 0;
+    const maxEntriesToScan = 400;
+    const maxDepth = 3;
+
+    for (final entry in items.items) {
+      if (!entry.isDirectory) {
+        totalBytes += entry.size;
+        if (totalBytes > kRelayLargeFileThresholdBytes) {
+          return totalBytes;
+        }
+        continue;
+      }
+      if (entry.size > 0) {
+        totalBytes += entry.size;
+        if (totalBytes > kRelayLargeFileThresholdBytes) {
+          return totalBytes;
+        }
+      }
+      // 仅对本地目录做轻量级广度优先遍历，避免远程频繁 RPC 阻塞
+      if (!isLocal || isWeb) {
+        continue;
+      }
+      final queue = <(String, int)>[(entry.path, 0)];
+      while (queue.isNotEmpty && scannedEntries < maxEntriesToScan) {
+        final (dirPath, depth) = queue.removeAt(0);
+        try {
+          final fd = await fileFetcher.fetchDirectory(dirPath, true, showHidden);
+          for (final child in fd.entries) {
+            scannedEntries++;
+            if (child.isDirectory) {
+              if (depth + 1 < maxDepth && scannedEntries < maxEntriesToScan) {
+                queue.add((child.path, depth + 1));
+              }
+            } else {
+              totalBytes += child.size;
+              if (totalBytes > kRelayLargeFileThresholdBytes) {
+                return totalBytes;
+              }
+            }
+            if (scannedEntries >= maxEntriesToScan) {
+              break;
+            }
+          }
+        } catch (e) {
+          debugPrint('Skip directory size scan for $dirPath: $e');
+        }
+      }
+    }
+    return totalBytes;
+  }
+
+  /// 检测当前会话是否为中继（Relay）模式；若是且传输大小超过 50MB，根据策略弹窗确认或直接拦截
+  Future<bool> _guardRelayLargeFileTransfer(
+      SelectedItems items, bool showHidden) async {
+    final isDirect = rootState.target?.ffiModel.direct;
+    // direct == true 表示 P2P 直连；仅在明确处于 Relay 中继模式（direct == false）时触发保护
+    if (isDirect != false) {
+      return true;
+    }
+    final policy = getRelayLargeFilePolicy();
+    if (policy == kRelayLargeFilePolicyAllow) {
+      return true;
+    }
+    final totalBytes = await _estimateSelectedItemsSize(items, showHidden);
+    if (totalBytes <= kRelayLargeFileThresholdBytes) {
+      return true;
+    }
+    final dm = dialogManager ?? gFFI.dialogManager;
+    final sizeText = readableFileSize(totalBytes.toDouble());
+    final countText = '${items.items.length}';
+
+    if (policy == kRelayLargeFilePolicyBlock) {
+      final msg = translate('relay_large_file_block_tip')
+          .replaceAll('{count}', countText)
+          .replaceAll('{size}', sizeText);
+      await dm.show<void>((setState, close, context) {
+        return CustomAlertDialog(
+          title: Row(
+            children: [
+              const Icon(Icons.block, color: Colors.redAccent),
+              const SizedBox(width: 8),
+              Expanded(child: Text(translate('Relay Large File Blocked'))),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Text(msg),
+          ),
+          actions: [
+            dialogButton('Close', onPressed: () => close()),
+          ],
+          onCancel: () => close(),
+        );
+      }, backDismiss: true, clickMaskDismiss: true);
+      return false;
+    }
+
+    final msg = translate('relay_large_file_confirm_tip')
+        .replaceAll('{count}', countText)
+        .replaceAll('{size}', sizeText);
+    final confirmed = await dm.show<bool>((setState, close, context) {
+      return CustomAlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.warning_amber_rounded, color: Colors.orange),
+            const SizedBox(width: 8),
+            Expanded(child: Text(translate('Relay Large File Warning'))),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Text(msg),
+        ),
+        actions: [
+          dialogButton(
+            'Cancel',
+            onPressed: () => close(false),
+            isOutline: true,
+          ),
+          dialogButton(
+            'Continue Transfer',
+            onPressed: () => close(true),
+          ),
+        ],
+        onSubmit: () => close(true),
+        onCancel: () => close(false),
+      );
+    }, backDismiss: true, clickMaskDismiss: false);
+    return confirmed == true;
+  }
+
   /// sendFiles from current side (FileController.isLocal) to other side (SelectedItems).
   Future<void> sendFiles(
       SelectedItems items, DirectoryData otherSideData) async {
@@ -663,12 +810,16 @@ class FileController {
       return;
     }
 
+    final showHidden = otherSideData.options.showHidden;
+    if (!await _guardRelayLargeFileTransfer(items, showHidden)) {
+      return;
+    }
+
     // alias
     final isRemoteToLocal = !isLocal;
 
     final toPath = otherSideData.directory.path;
     final isWindows = otherSideData.options.isWindows;
-    final showHidden = otherSideData.options.showHidden;
     final transferJobs = <(Entry, int)>[];
     final transferJobIds = <int>[];
     for (var from in items.items) {

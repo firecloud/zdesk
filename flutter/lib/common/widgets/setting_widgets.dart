@@ -180,8 +180,9 @@ customImageQualitySetting() {
 
 List<Widget> ServerConfigImportExportWidgets(
   List<TextEditingController> controllers,
-  List<RxString> errMsgs,
-) {
+  List<RxString> errMsgs, {
+  bool readOnly = false,
+}) {
   import() {
     Clipboard.getData(Clipboard.kTextPlain).then((value) {
       importConfig(controllers, errMsgs, value?.text);
@@ -201,11 +202,12 @@ List<Widget> ServerConfigImportExportWidgets(
   }
 
   return [
-    Tooltip(
-      message: translate('Import server config'),
-      child: IconButton(
-          icon: Icon(Icons.paste, color: Colors.grey), onPressed: import),
-    ),
+    if (!readOnly)
+      Tooltip(
+        message: translate('Import server config'),
+        child: IconButton(
+            icon: Icon(Icons.paste, color: Colors.grey), onPressed: import),
+      ),
     Tooltip(
         message: translate('Export Server Config'),
         child: IconButton(

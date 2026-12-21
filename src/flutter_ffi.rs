@@ -54,6 +54,7 @@ fn initialize(app_dir: &str, custom_client_config: &str) {
         crate::load_custom_client();
     } else {
         crate::read_custom_client(custom_client_config);
+        crate::common::apply_enterprise_server_defaults();
     }
     #[cfg(target_os = "android")]
     {
@@ -1065,6 +1066,27 @@ pub fn main_set_option(key: String, value: String) -> hbb_common::anyhow::Result
             "clipboard".to_owned(),
             config::option2bool(&key, &value),
         );
+    }
+
+    if key == keys::OPTION_CUSTOM_DEVICE_NAME {
+        let trimmed = value.trim().to_owned();
+        let now_ts = crate::hbbs_http::sync::current_unix_timestamp();
+        let existing_ts = get_option(keys::OPTION_CUSTOM_DEVICE_NAME_UPDATED_AT.to_owned())
+            .trim()
+            .parse::<i64>()
+            .unwrap_or(0);
+        let updated_at = if now_ts > existing_ts {
+            now_ts
+        } else {
+            existing_ts + 1
+        };
+        set_option(
+            keys::OPTION_CUSTOM_DEVICE_NAME_UPDATED_AT.to_owned(),
+            updated_at.to_string(),
+        );
+        set_option(key, trimmed.clone());
+        crate::hbbs_http::sync::sync_device_name_now(trimmed, updated_at);
+        return Ok(());
     }
 
     // If `is_allow_tls_fallback` and https proxy is used, we need to restart rendezvous mediator.

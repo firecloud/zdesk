@@ -206,6 +206,15 @@ const String kOptionAllowInsecureTLSFallback = "allow-insecure-tls-fallback";
 const String kOptionDisableUdp = "disable-udp";
 const String kOptionEnableFlutterHttpOnRust = "enable-flutter-http-on-rust";
 
+// enterprise customization options
+const String kOptionCustomDeviceName = "custom-device-name";
+const String kOptionCustomDeviceNameUpdatedAt = "custom-device-name-updated-at";
+const String kOptionRelayLargeFilePolicy = "relay-large-file-policy";
+const String kRelayLargeFilePolicyConfirm = "confirm";
+const String kRelayLargeFilePolicyBlock = "block";
+const String kRelayLargeFilePolicyAllow = "allow";
+const int kRelayLargeFileThresholdBytes = 50 * 1024 * 1024; // 50MB
+
 // builtin options
 const String kOptionHideServerSetting = "hide-server-settings";
 const String kOptionHideProxySetting = "hide-proxy-settings";

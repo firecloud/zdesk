@@ -1259,6 +1259,90 @@ pub fn is_setup(name: &str) -> bool {
     !config::is_disable_installation() && name.to_lowercase().ends_with("install.exe")
 }
 
+const fn env_or_default(env_val: Option<&'static str>, default_val: &'static str) -> &'static str {
+    match env_val {
+        Some(v) => {
+            if !v.is_empty() {
+                v
+            } else {
+                default_val
+            }
+        }
+        None => default_val,
+    }
+}
+
+/// Compile-time enterprise default app name and server settings.
+/// Can be overridden at build time via APP_NAME / RENDEZVOUS_SERVER / RELAY_SERVER / API_SERVER / RS_PUB_KEY.
+pub const DEFAULT_ENTERPRISE_APP_NAME: &str =
+    env_or_default(option_env!("APP_NAME"), "ZDesk");
+pub const DEFAULT_ENTERPRISE_RENDEZVOUS_SERVER: &str =
+    env_or_default(option_env!("RENDEZVOUS_SERVER"), "zwz.zvirgil.com:22226");
+pub const DEFAULT_ENTERPRISE_RELAY_SERVER: &str = match option_env!("RELAY_SERVER") {
+    Some(v) => v,
+    None => "",
+};
+pub const DEFAULT_ENTERPRISE_API_SERVER: &str =
+    env_or_default(option_env!("API_SERVER"), "https://rd.zvirgil.com");
+pub const DEFAULT_ENTERPRISE_RS_PUB_KEY: &str = env_or_default(
+    option_env!("RS_PUB_KEY"),
+    "VFTMxkkCJ24rRsdqz1SaWZK1oI9HBTwwdL3NGZ6CwC4=",
+);
+
+/// Return the compile-time enterprise public key, falling back to upstream RS_PUB_KEY.
+#[inline]
+pub fn default_rs_pub_key() -> &'static str {
+    if !DEFAULT_ENTERPRISE_RS_PUB_KEY.is_empty() {
+        DEFAULT_ENTERPRISE_RS_PUB_KEY
+    } else {
+        config::RS_PUB_KEY
+    }
+}
+
+/// Inject compile-time enterprise server defaults into runtime overwrite settings.
+/// This keeps `libs/hbb_common` submodule untouched while locking network server options
+/// as read-only managed settings in UI unless explicitly overridden by a signed custom config.
+pub fn apply_enterprise_server_defaults() {
+    if !DEFAULT_ENTERPRISE_APP_NAME.is_empty() {
+        let mut app_name = config::APP_NAME.write().unwrap();
+        if app_name.is_empty() || *app_name == "RustDesk" {
+            *app_name = DEFAULT_ENTERPRISE_APP_NAME.to_owned();
+        }
+    }
+    if !DEFAULT_ENTERPRISE_RENDEZVOUS_SERVER.is_empty() {
+        let mut prod = config::PROD_RENDEZVOUS_SERVER.write().unwrap();
+        if prod.is_empty() {
+            *prod = DEFAULT_ENTERPRISE_RENDEZVOUS_SERVER.to_owned();
+        }
+    }
+    let mut overwrite = config::OVERWRITE_SETTINGS.write().unwrap();
+    if !DEFAULT_ENTERPRISE_RENDEZVOUS_SERVER.is_empty() {
+        overwrite
+            .entry(keys::OPTION_CUSTOM_RENDEZVOUS_SERVER.to_owned())
+            .or_insert_with(|| DEFAULT_ENTERPRISE_RENDEZVOUS_SERVER.to_owned());
+        overwrite
+            .entry(keys::OPTION_RELAY_SERVER.to_owned())
+            .or_insert_with(|| DEFAULT_ENTERPRISE_RELAY_SERVER.to_owned());
+    }
+    if !DEFAULT_ENTERPRISE_API_SERVER.is_empty() {
+        overwrite
+            .entry(keys::OPTION_API_SERVER.to_owned())
+            .or_insert_with(|| DEFAULT_ENTERPRISE_API_SERVER.to_owned());
+    }
+    if !DEFAULT_ENTERPRISE_RS_PUB_KEY.is_empty() {
+        overwrite
+            .entry(keys::OPTION_KEY.to_owned())
+            .or_insert_with(|| DEFAULT_ENTERPRISE_RS_PUB_KEY.to_owned());
+    }
+    drop(overwrite);
+    // Hide ID/Relay Server configuration entry in UI by default so server details remain managed by IT.
+    config::BUILTIN_SETTINGS
+        .write()
+        .unwrap()
+        .entry(keys::OPTION_HIDE_SERVER_SETTINGS.to_owned())
+        .or_insert_with(|| "Y".to_owned());
+}
+
 pub fn get_custom_rendezvous_server(custom: String) -> String {
     #[cfg(windows)]
     if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
@@ -1302,6 +1386,9 @@ fn get_api_server_(api: String, custom: String) -> String {
     }
     if !api.is_empty() {
         return api.to_owned();
+    }
+    if !DEFAULT_ENTERPRISE_API_SERVER.is_empty() {
+        return DEFAULT_ENTERPRISE_API_SERVER.to_owned();
     }
     let s0 = get_custom_rendezvous_server(custom);
     if !s0.is_empty() {
@@ -2202,7 +2289,7 @@ pub async fn get_key(sync: bool) -> String {
         options.remove("key").unwrap_or_default()
     };
     if key.is_empty() {
-        key = config::RS_PUB_KEY.to_owned();
+        key = default_rs_pub_key().to_owned();
     }
     key
 }
@@ -2534,6 +2621,11 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
+    load_custom_client_inner();
+    apply_enterprise_server_defaults();
+}
+
+fn load_custom_client_inner() {
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());

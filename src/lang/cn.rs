@@ -834,5 +834,23 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "启用 Unicode 输入"),
         ("unicode-input-tip", "捕获 KeePassXC 自动输入等工具发送的 Unicode 文本。需要使用输入源 1。"),
         ("Remote terminal access requires an active desktop session", "访问远程终端需要一个活动的桌面会话"),
+        // Enterprise customization translations
+        ("Managed by enterprise IT", "企业 IT 已统一配置"),
+        ("enterprise_server_managed_tip", "ID/中继服务器、API 服务器与公钥已由企业 IT 统一锁定为只读，以防止误改网络参数导致掉线。如需变更请联系运维管理员。"),
+        ("Device Name", "设备名称"),
+        ("Edit Device Name", "编辑设备名称"),
+        ("Enter device name", "请输入设备名称（留空则恢复默认）"),
+        ("Not set", "未设置"),
+        ("Device name saved and syncing", "设备名称已保存并正在同步"),
+        ("Relay Large File Protection (>50MB)", "中继模式大文件传输保护（>50MB）"),
+        ("relay_large_file_policy_tip", "检测到当前连接为中继（Relay）模式且传输文件超过 50MB 时采取的保护策略，避免打洞失败时占满服务器带宽。"),
+        ("Prompt & Confirm", "提示并二次确认"),
+        ("Block Transfer", "禁止中继传输大文件"),
+        ("Allow Directly", "允许直接传输"),
+        ("Relay Large File Warning", "中继模式大文件传输提示"),
+        ("Relay Large File Blocked", "已拦截中继大文件传输"),
+        ("relay_large_file_confirm_tip", "当前连接处于中继（Relay）模式而非 P2P 直连模式，本次待传输文件（共 {count} 项，总计约 {size}）已超过 50MB，传输可能占用较多中继服务器带宽且速度较慢。是否确认继续传输？"),
+        ("relay_large_file_block_tip", "当前连接处于中继（Relay）模式而非 P2P 直连模式，且待传输文件（共 {count} 项，总计约 {size}）超过 50MB。根据当前策略已禁止通过中继传输大文件；如需放行，请在「设置 -> 网络」中调整策略。"),
+        ("Continue Transfer", "继续传输"),
     ].iter().cloned().collect();
 }
