@@ -3,6 +3,16 @@ name: Build iOS Enterprise Unsigned TIPA
 on:
   workflow_dispatch:
     inputs:
+      macos_runner:
+        description: "GitHub macOS 构建节点（默认 Intel 避开 arm64 排队）"
+        required: false
+        type: choice
+        default: "macos-15-intel"
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-14
+          - macos-latest
       rendezvous_server:
         description: "ID / Relay 服务器地址 (RENDEZVOUS_SERVER)"
         required: false
@@ -34,7 +44,7 @@ jobs:
 
   build-ios-tipa:
     name: Build iOS Unsigned TIPA (iOS 15+)
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
     needs: [generate-bridge]
     env:
       RENDEZVOUS_SERVER: ${{ inputs.rendezvous_server || 'zwz.zvirgil.com:22226' }}
