@@ -852,5 +852,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("relay_large_file_confirm_tip", "当前连接处于中继（Relay）模式而非 P2P 直连模式，本次待传输文件（共 {count} 项，总计约 {size}）已超过 50MB，传输可能占用较多中继服务器带宽且速度较慢。是否确认继续传输？"),
         ("relay_large_file_block_tip", "当前连接处于中继（Relay）模式而非 P2P 直连模式，且待传输文件（共 {count} 项，总计约 {size}）超过 50MB。根据当前策略已禁止通过中继传输大文件；如需放行，请在「设置 -> 网络」中调整策略。"),
         ("Continue Transfer", "继续传输"),
+        ("Shutdown remote device", "关闭远程设备"),
+        ("Are you sure you want to shutdown", "确定要关闭远程设备吗"),
+        ("System controls", "系统控制"),
+        ("Mute", "静音"),
+        ("Vol -", "音量-"),
+        ("Vol +", "音量+"),
+        ("Restart", "重启"),
+        ("Shutdown", "关机"),
     ].iter().cloned().collect();
 }

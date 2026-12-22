@@ -664,7 +664,7 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
           actionId: kShortcutActionSendCtrlAltDel),
     );
   }
-  // restart
+  // restart & shutdown
   if (isDefaultConn &&
       perms['restart'] != false &&
       (pi.platform == kPeerPlatformLinux ||
@@ -676,6 +676,12 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
           onPressed: () =>
               showRestartRemoteDevice(pi, id, sessionId, ffi.dialogManager),
           actionId: kShortcutActionRestartRemote),
+    );
+    v.add(
+      TTextMenu(
+          child: Text(translate('Shutdown remote device')),
+          onPressed: () =>
+              showShutdownRemoteDevice(pi, id, sessionId, ffi.dialogManager)),
     );
   }
   // insertLock

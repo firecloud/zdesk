@@ -314,5 +314,13 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("relay_large_file_confirm_tip", "This session is currently relayed instead of direct P2P. The selected transfer ({count} item(s), approx. {size}) exceeds 50MB and may consume significant relay bandwidth. Continue transfer?"),
         ("relay_large_file_block_tip", "This session is currently relayed instead of direct P2P, and the selected transfer ({count} item(s), approx. {size}) exceeds 50MB. Transfer is blocked by current policy; you can adjust this under Settings -> Network."),
         ("Continue Transfer", "Continue transfer"),
+        ("Shutdown remote device", "Shutdown remote device"),
+        ("Are you sure you want to shutdown", "Are you sure you want to shutdown"),
+        ("System controls", "System controls"),
+        ("Mute", "Mute"),
+        ("Vol -", "Vol -"),
+        ("Vol +", "Vol +"),
+        ("Restart", "Restart"),
+        ("Shutdown", "Shutdown"),
     ].iter().cloned().collect();
 }

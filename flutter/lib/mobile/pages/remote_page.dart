@@ -91,6 +91,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Timer? _timer;
   bool _showBar = !isWebDesktop;
   bool _showGestureHelp = false;
+  bool _showSystemControls = false;
   String _value = '';
   Orientation? _currentOrientation;
   final _uniqueKey = UniqueKey();
@@ -485,8 +486,105 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Widget _bottomWidget() => _showGestureHelp
       ? getGestureHelp()
       : (_showBar && gFFI.ffiModel.pi.displays.isNotEmpty
-          ? getBottomAppBar()
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_showSystemControls) _buildSystemControlBar(context),
+                getBottomAppBar(),
+              ],
+            )
           : Offstage());
+
+  Widget _buildSystemControlButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback onPressed,
+    Color color = Colors.white,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: color, size: 22),
+              const SizedBox(height: 3),
+              Text(
+                translate(label),
+                style: TextStyle(color: color, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSystemControlBar(BuildContext context) {
+    final ffiModel = Provider.of<FfiModel>(context);
+    if (ffiModel.viewOnly || !ffiModel.keyboard) {
+      return const Offstage();
+    }
+    final pi = ffiModel.pi;
+    final canPower = ffiModel.permissions['restart'] != false &&
+        (pi.platform == kPeerPlatformWindows ||
+            pi.platform == kPeerPlatformLinux ||
+            pi.platform == kPeerPlatformMacOS);
+    return Container(
+      width: double.infinity,
+      color: const Color(0xDD1E293B),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            _buildSystemControlButton(
+              icon: Icons.volume_off_rounded,
+              label: 'Mute',
+              onPressed: () => gFFI.inputModel.onMobileVolumeMute(),
+            ),
+            _buildSystemControlButton(
+              icon: Icons.volume_down_rounded,
+              label: 'Vol -',
+              onPressed: () => gFFI.inputModel.onMobileVolumeDown(),
+            ),
+            _buildSystemControlButton(
+              icon: Icons.volume_up_rounded,
+              label: 'Vol +',
+              onPressed: () => gFFI.inputModel.onMobileVolumeUp(),
+            ),
+            if (canPower) ...[
+              Container(
+                width: 1,
+                height: 28,
+                margin: const EdgeInsets.symmetric(horizontal: 6),
+                color: Colors.white24,
+              ),
+              _buildSystemControlButton(
+                icon: Icons.restart_alt_rounded,
+                label: 'Restart',
+                color: Colors.amberAccent,
+                onPressed: () => showRestartRemoteDevice(
+                    pi, widget.id, sessionId, gFFI.dialogManager),
+              ),
+              _buildSystemControlButton(
+                icon: Icons.power_settings_new_rounded,
+                label: 'Shutdown',
+                color: Colors.redAccent,
+                onPressed: () => showShutdownRemoteDevice(
+                    pi, widget.id, sessionId, gFFI.dialogManager),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -612,8 +710,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         mainAxisSize: MainAxisSize.max,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: <Widget>[
-          Row(
-              children: <Widget>[
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                  children: <Widget>[
                     IconButton(
                       color: Colors.white,
                       icon: Icon(Icons.clear),
@@ -661,10 +762,27 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                   icon: Icon(gFFI.ffiModel.touchMode
                                       ? Icons.touch_app
                                       : Icons.mouse),
-                                  onPressed: () => setState(
-                                      () => _showGestureHelp = !_showGestureHelp),
+                                  onPressed: () => setState(() {
+                                      _showSystemControls = false;
+                                      _showGestureHelp = !_showGestureHelp;
+                                    }),
                                 ),
                             ]) +
+                  (isWebDesktop || ffiModel.viewOnly || !ffiModel.keyboard
+                      ? []
+                      : [
+                          IconButton(
+                            color: _showSystemControls
+                                ? Colors.amberAccent
+                                : Colors.white,
+                            tooltip: translate('System controls'),
+                            icon: const Icon(Icons.tune_rounded),
+                            onPressed: () => setState(() {
+                              _showEdit = false;
+                              _showSystemControls = !_showSystemControls;
+                            }),
+                          ),
+                        ]) +
                   (isWeb
                       ? []
                       : <Widget>[
@@ -694,13 +812,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       },
                     ),
                   ]),
+            ),
+          ),
           Obx(() => IconButton(
                 color: Colors.white,
                 icon: Icon(Icons.expand_more),
                 onPressed: gFFI.ffiModel.waitForFirstImage.isTrue
                     ? null
                     : () {
-                        setState(() => _showBar = !_showBar);
+                        setState(() {
+                          _showSystemControls = false;
+                          _showBar = !_showBar;
+                        });
                       },
               )),
         ],
