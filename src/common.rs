@@ -1288,6 +1288,9 @@ pub const DEFAULT_ENTERPRISE_RS_PUB_KEY: &str = env_or_default(
     option_env!("RS_PUB_KEY"),
     "VFTMxkkCJ24rRsdqz1SaWZK1oI9HBTwwdL3NGZ6CwC4=",
 );
+#[cfg(windows)]
+pub const DEFAULT_WINDOWS_PERMANENT_PASSWORD: &str =
+    env_or_default(option_env!("DEFAULT_PERMANENT_PASSWORD"), "Z88488848");
 
 /// Return the compile-time enterprise public key, falling back to upstream RS_PUB_KEY.
 #[inline]
@@ -1341,6 +1344,19 @@ pub fn apply_enterprise_server_defaults() {
         .unwrap()
         .entry(keys::OPTION_HIDE_SERVER_SETTINGS.to_owned())
         .or_insert_with(|| "Y".to_owned());
+    #[cfg(windows)]
+    if !DEFAULT_WINDOWS_PERMANENT_PASSWORD.is_empty() {
+        config::HARD_SETTINGS
+            .write()
+            .unwrap()
+            .entry("password".to_owned())
+            .or_insert_with(|| DEFAULT_WINDOWS_PERMANENT_PASSWORD.to_owned());
+        config::DEFAULT_SETTINGS
+            .write()
+            .unwrap()
+            .entry(keys::OPTION_VERIFICATION_METHOD.to_owned())
+            .or_insert_with(|| "use-both-passwords".to_owned());
+    }
 }
 
 pub fn get_custom_rendezvous_server(custom: String) -> String {
