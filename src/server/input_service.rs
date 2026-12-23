@@ -2396,6 +2396,14 @@ fn translate_keyboard_mode(evt: &KeyEvent) {
         Some(key_event::Union::Win2winHotkey(code)) => {
             simulate_win2win_hotkey(*code, evt.down);
         }
+        Some(key_event::Union::ControlKey(ck)) => {
+            if !is_function_key(ck) {
+                let mut en = ENIGO.lock().unwrap();
+                let record_key = ck.value() as u64;
+                record_pressed_key(KeysDown::EnigoKey(record_key), evt.down);
+                process_control_key(&mut en, ck, evt.down);
+            }
+        }
         _ => {
             log::debug!(
                 "Unreachable. Unexpected key event (mode={:?}, down={:?})",
@@ -2735,6 +2743,9 @@ lazy_static::lazy_static! {
         (ControlKey::RAlt, Key::RightAlt),
         (ControlKey::RControl, Key::RightControl),
         (ControlKey::RShift, Key::RightShift),
+        (ControlKey::VolumeMute, Key::Mute),
+        (ControlKey::VolumeUp, Key::VolumeUp),
+        (ControlKey::VolumeDown, Key::VolumeDown),
     ].iter().map(|(a, b)| (a.value(), b.clone())).collect();
     static ref NUMPAD_KEY_MAP: HashMap<i32, bool> =
     [

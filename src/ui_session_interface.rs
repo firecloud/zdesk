@@ -1039,6 +1039,26 @@ impl<T: InvokeUiSession> Session<T> {
         down_or_up: bool,
     ) {
         // https://github.com/flutter/flutter/blob/master/packages/flutter/lib/src/services/keyboard_key.g.dart#L4356
+        // For Windows peers, send virtual key codes via Translate/Chr so both ZDesk and
+        // stock RustDesk Windows peers handle volume keys natively via SendInput.
+        if self.peer_platform() == crate::PLATFORM_WINDOWS {
+            let win_vk: Option<u32> = match platform_code {
+                0x007f => Some(0xAD), // VK_VOLUME_MUTE
+                0x0080 => Some(0xAF), // VK_VOLUME_UP
+                0x0081 => Some(0xAE), // VK_VOLUME_DOWN
+                _ => None,
+            };
+            if let Some(vk) = win_vk {
+                let mut key_event = KeyEvent {
+                    mode: KeyboardMode::Translate.into(),
+                    down: down_or_up,
+                    ..Default::default()
+                };
+                key_event.set_chr(vk << 16);
+                self.send_key_event(&key_event);
+                return;
+            }
+        }
         let ctrl_key = match platform_code {
             0x007f => Some(ControlKey::VolumeMute),
             0x0080 => Some(ControlKey::VolumeUp),
